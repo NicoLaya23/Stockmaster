@@ -62,6 +62,13 @@ td{border-bottom:1px solid var(--line);padding:6px 4px;vertical-align:top}
 #scan .bar{padding:12px 14px calc(12px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:center;background:#111;color:#fff}
 #scan .bar span{flex:1;font-size:15px}
 #scan .aim{position:absolute;left:50%;top:40%;width:min(64vw,280px);aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid #fff;border-radius:14px;box-shadow:0 0 0 100vmax rgba(0,0,0,.35);pointer-events:none}
+.vgrid{display:flex;flex-wrap:wrap;gap:6px}.vgrid button{min-width:52px;font:700 18px "Barlow Condensed",sans-serif}
+.vgrid button.done{border-color:var(--ok);color:var(--ok)}
+.bar2{height:10px;background:var(--line);border-radius:5px;overflow:hidden;margin:8px 0}.bar2 i{display:block;height:100%;background:var(--ok)}
+.exp{text-align:center;padding:10px 0}
+.flash{animation:fl .6s}@keyframes fl{from{background:color-mix(in srgb,var(--ok) 45%,transparent)}to{background:transparent}}
+.cmp{font:700 30px "Barlow Condensed",sans-serif}
+.dots{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}.dots i{width:16px;height:16px;border-radius:3px;background:var(--line)}.dots i.ok{background:var(--ok)}.dots i.fa{background:var(--redt)}.dots i.cur{outline:2px solid var(--ink)}
 .toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;z-index:40;font-weight:600;max-width:92vw}
 #labels{display:grid;grid-template-columns:repeat(2,1fr);gap:4mm}
 .lab{border:1px dashed #999;border-radius:3mm;padding:3mm;display:flex;align-items:center;gap:3mm;break-inside:avoid;background:#fff;color:#000}
@@ -82,6 +89,7 @@ td{border-bottom:1px solid var(--line);padding:6px 4px;vertical-align:top}
     </div>
     <div class="card"><h3 style="margin-top:0">Fuera de posición</h3><div class="chips" id="fuera"></div></div>
     <div class="acts">
+      <button class="pri" data-go="vVer" style="grid-column:1/-1">Verificar etiquetas</button>
       <button class="sec" data-go="vBus">Buscar artículo</button>
       <button class="sec" data-go="vMov">Últimos movimientos</button>
       <button class="sec" data-go="vEtq">Etiquetas de pallet</button>
@@ -89,6 +97,10 @@ td{border-bottom:1px solid var(--line);padding:6px 4px;vertical-align:top}
     </div>
   </section>
   <section id="vDet" hidden></section>
+  <section id="vVer" hidden>
+    <div class="card" id="verSel"><h2>Verificar etiquetas</h2><p class="muted">Elegí el pasillo. La app te guía posición por posición, nivel 1 a 5.</p><div class="vgrid" id="verPas"></div></div>
+    <div class="card" id="verRun" hidden></div>
+  </section>
   <section id="vBus" hidden class="card">
     <h2>¿Dónde está?</h2>
     <label for="fBus">Código o parte del nombre</label>
@@ -131,6 +143,8 @@ const FUERA='Fuera de posición';
 const LS={get:k=>{try{return localStorage.getItem('sm2-'+k)||''}catch(e){return ''}},set:(k,v)=>{try{localStorage.setItem('sm2-'+k,v)}catch(e){}}};
 const CFG={url:LS.get('url'),clave:LS.get('clave'),user:LS.get('user')};
 let POS=[],PS=new Set(),ETQ=new Map(),BYETQ=new Map(),ST={pal:{},pk:{},rel:{}},MOVS=[],ULT=0,ART=new Map();
+let PROW=new Map();
+function setPos(rows){POS=rows.map(p=>p[0]);PS=new Set(POS);ETQ=new Map(rows.map(p=>[p[0],p[1]]));PROW=new Map(rows.map(p=>[p[0],p]));BYETQ=new Map(rows.filter(p=>p[1]).map(p=>[String(p[1]).toUpperCase(),p[0]]))}
 const toast=t=>{const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2600)};
 
 /* ---------- servidor ---------- */
@@ -146,7 +160,7 @@ async function init(){
   $('#estado').textContent='Conectando…';
   try{
     const j=await api('init');
-    POS=j.pos.map(p=>p[0]);PS=new Set(POS);ETQ=new Map(j.pos);BYETQ=new Map(j.pos.filter(p=>p[1]).map(p=>[p[1].toUpperCase(),p[0]]));
+    setPos(j.pos);
     $('#estado').textContent=POS.length+' posiciones · '+Object.keys(ST.pal).length+' pallets';
     home();
   }catch(e){$('#estado').textContent='Sin conexión';go('vAju');$('#cfgErr').textContent=e.message}
@@ -158,8 +172,8 @@ async function op(o){
 }
 
 /* ---------- navegación ---------- */
-const VIEWS=['vHome','vDet','vBus','vMov','vEtq','vAju'];
-function go(v){VIEWS.forEach(x=>$('#'+x).hidden=x!==v);if(v==='vMov')renderMov();if(v==='vEtq')etqInit();if(v==='vBus')renderBus();if(v==='vAju'){$('#aUrl').value=CFG.url;$('#aClave').value=CFG.clave;$('#aUser').value=CFG.user}scrollTo(0,0)}
+const VIEWS=['vHome','vDet','vVer','vBus','vMov','vEtq','vAju'];
+function go(v){VIEWS.forEach(x=>$('#'+x).hidden=x!==v);if(v==='vMov')renderMov();if(v==='vVer')verMenu();if(v==='vEtq')etqInit();if(v==='vBus')renderBus();if(v==='vAju'){$('#aUrl').value=CFG.url;$('#aClave').value=CFG.clave;$('#aUser').value=CFG.user}scrollTo(0,0)}
 function home(){
   const f=Object.values(ST.pal).filter(p=>p.ubic===FUERA);
   $('#fuera').innerHTML=f.length?f.map(p=>`<button class="chip" data-pal="${esc(p.id)}"><b>${esc(p.id)}</b><span>${p.lin.reduce((s,l)=>s+l.b,0)} b · salió de ${esc(p.orig)}</span></button>`).join(''):'<span class="muted">No hay pallets abajo.</span>';
@@ -237,12 +251,12 @@ const refrescar=()=>{if(!CUR)return home();if(CUR.tipo==='pos')return verPos(CUR
 const ov=$('#ov'),dlg=$('#dlg');
 const cerrar=()=>{ov.classList.remove('open');dlg.innerHTML=''};
 function msg(t,h){dlg.innerHTML=`<h2>${t}</h2>${h}<div class="acts"><button class="pri" id="okm">Entendido</button></div>`;ov.classList.add('open');$('#okm').onclick=cerrar}
-function form(html,onOk,okTxt='Confirmar'){
+function form(html,onOk,okTxt='Confirmar',after){
   dlg.innerHTML=html+`<div class="err" id="ferr"></div><div class="acts"><button class="pri" id="fok">${okTxt}</button><button id="fcan">Cancelar</button></div>`;
   ov.classList.add('open');$('#fcan').onclick=cerrar;
   $('#fok').onclick=async()=>{
     const b=$('#fok');b.disabled=true;b.textContent='Guardando…';$('#ferr').textContent='';
-    try{await onOk();cerrar();toast('Guardado');refrescar()}catch(e){$('#ferr').textContent=e.message;b.disabled=false;b.textContent=okTxt}
+    try{await onOk();cerrar();toast('Guardado');(after||refrescar)()}catch(e){$('#ferr').textContent=e.message;b.disabled=false;b.textContent=okTxt}
   };
 }
 const artOf=v=>{const c=String(v).trim().split(/\s|·/)[0];return ART.has(c)?c:null};
@@ -294,6 +308,62 @@ const A={
   verpal(){verPal(palEn(CUR.c).id)},
   verpos(){verPos(ST.pal[CUR.id].ubic)}
 };
+
+/* ---------- verificar etiquetas ---------- */
+let VP=0,VL=[],VI=0,AUTO=true;
+const verif=r=>/Verificado por QR|Sin etiqueta/.test(r?.[3]||'');
+function verLista(p){
+  const pp=pad(p);let l=POS.filter(c=>c.slice(1,3)===pp);
+  if(!l.length)for(let i=1;i<=18;i++)for(let n=1;n<=5;n++)l.push(`P${pp}-${pad(i)}-N${n}`);
+  const extra=(LS.get('extra'+p)||'').split(',').filter(Boolean);l=[...new Set(l.concat(extra))];
+  return l.sort((a,b)=>a.slice(4,6)-b.slice(4,6)||lvl(a)-lvl(b));
+}
+function verMenu(){
+  $('#verSel').hidden=false;$('#verRun').hidden=true;
+  $('#verPas').innerHTML=Array.from({length:12},(_,i)=>i+1).map(p=>{const l=verLista(p),d=l.filter(c=>verif(PROW.get(c))).length;return `<button data-vp="${p}" class="${d===l.length?'done':''}">${p}<br><span class="muted" style="font:12px Barlow">${d}/${l.length}</span></button>`}).join('');
+}
+function verStart(p){VP=p;VL=verLista(p);VI=+LS.get('vi'+p)||0;const f=VL.findIndex(c=>!verif(PROW.get(c)));if(VI>=VL.length||verif(PROW.get(VL[VI])))VI=f<0?0:f;$('#verSel').hidden=true;$('#verRun').hidden=false;verDraw()}
+function verDraw(flash){
+  LS.set('vi'+VP,VI);
+  const c=VL[VI],r=PROW.get(c)||[],done=VL.filter(x=>verif(PROW.get(x))).length,[,pa,po,n]=c.match(/P(\d+)-(\d+)-N(\d)/);
+  const posL=VL.filter(x=>x.slice(0,6)===c.slice(0,6));
+  $('#verRun').innerHTML=`<div class="row" style="align-items:center"><h2 style="margin:0">Pasillo ${VP}</h2><span class="muted" style="text-align:right">${done} de ${VL.length} verificadas</span></div>
+  <div class="bar2"><i style="width:${done/VL.length*100}%"></i></div>
+  <div class="exp${flash?' flash':''}"><div class="muted">Escaneá la etiqueta de</div><div class="pos">P${pa}-${po}</div><span class="niv">NIVEL ${n}</span>
+  <p class="muted">En la planilla: <b>${esc(r[1]||'sin código')}</b> · ${esc(r[2]||'no está')}${verif(r)?' · ya verificada':''}</p>
+  <div class="dots" style="justify-content:center">${posL.map(x=>{const q=PROW.get(x);return `<i class="${verif(q)?(q[2]==='FALTA ETIQUETA'?'fa':'ok'):''}${x===c?' cur':''}" title="${x}"></i>`}).join('')}</div></div>
+  <button class="pri big" id="vScan">Escanear</button>
+  <div class="inpbtn" style="margin-top:8px"><input id="vMan" placeholder="O escribí el código" autocapitalize="characters" autocomplete="off"><button class="sec" id="vManB">OK</button></div>
+  <div class="acts"><button id="vPrev">← Anterior</button><button id="vSkip">Saltear →</button><button class="sec" id="vSin">Sin etiqueta</button>${n==='5'&&!PS.has(c.slice(0,8)+'6')&&!VL.includes(c.slice(0,8)+'6')?'<button id="vN6">+ Nivel 6</button>':''}</div>
+  <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="vAuto" style="width:auto;min-height:0" ${AUTO?'checked':''}> Abrir la cámara sola para la siguiente</label>
+  <div class="acts"><button id="vBack">Elegir otro pasillo</button></div>`;
+  $('#vScan').onclick=()=>escanear(t=>verCode(t),'P'+pa+'-'+po+' · NIVEL '+n);
+  $('#vManB').onclick=()=>{const v=$('#vMan').value.trim();if(v)verCode(v)};
+  $('#vPrev').onclick=()=>{VI=Math.max(0,VI-1);verDraw()};
+  $('#vSkip').onclick=()=>{VI=Math.min(VL.length-1,VI+1);verDraw()};
+  $('#vSin').onclick=()=>form(`<h2>Sin etiqueta</h2>${confirmarPos(c)}<p>Queda como FALTA ETIQUETA en la planilla.</p>`,()=>verSave(c,'FALTA',''),'Confirmar',verNext);
+  $('#vAuto').onchange=e=>AUTO=e.target.checked;
+  $('#vBack').onclick=verMenu;
+  const b6=$('#vN6');if(b6)b6.onclick=()=>{const k=c.slice(0,8)+'6',ex=(LS.get('extra'+VP)||'').split(',').filter(Boolean);ex.push(k);LS.set('extra'+VP,ex.join(','));VL=verLista(VP);VI=VL.indexOf(k);verDraw()};
+}
+async function verSave(c,estado,codigo){
+  const r=PROW.get(c)||[];
+  const j=await api('verif',{pos:c,estado,codigo,antes:r[1]||''});setPos(j.pos);
+}
+function verNext(){
+  let k=VI+1;while(k<VL.length&&verif(PROW.get(VL[k])))k++;
+  if(k>=VL.length){const f=VL.findIndex(x=>!verif(PROW.get(x)));if(f<0){verDraw(true);return msg('¡Pasillo '+VP+' completo!','<p>Todas las etiquetas quedaron verificadas en la planilla.</p>')}k=f}
+  VI=k;verDraw(true);
+  if(AUTO){const c=VL[VI],[,pa,po,n]=c.match(/P(\d+)-(\d+)-N(\d)/);setTimeout(()=>escanear(t=>verCode(t),'P'+pa+'-'+po+' · NIVEL '+n),700)}
+}
+async function verCode(t){
+  const c=VL[VI],raw=String(t).trim().toUpperCase(),m=raw.match(/[A-Z0-9]{5}/),cod=m?m[0]:raw,r=PROW.get(c)||[],pl=String(r[1]||'').toUpperCase();
+  const otra=BYETQ.get(cod);
+  if(otra&&otra!==c)return msg('Esa etiqueta es de otra posición',`<p>El código <b>${esc(cod)}</b> en la planilla es de <b>${esc(otra)}</b>.</p><p class="muted">Seguramente escaneaste la etiqueta de al lado. Esperaba ${esc(c)}. No guardé nada.</p>`);
+  if(cod===pl||!pl){try{$('#estado').textContent='Guardando…';await verSave(c,'OK',cod);$('#estado').textContent='Guardado';navigator.vibrate?.(60);verNext()}catch(e){msg('No se pudo guardar',`<p>${esc(e.message)}</p>`)}return}
+  form(`<h2>No coincide</h2>${confirmarPos(c)}<p style="margin-top:12px">Planilla: <span class="cmp">${esc(pl||'—')}</span><br>Escaneado: <span class="cmp" style="color:var(--ok)">${esc(cod)}</span></p><p class="muted">Corregir guarda el código escaneado y la marca OK.</p>`,()=>verSave(c,'OK',cod),'Corregir',verNext);
+}
+$('#verPas').onclick=e=>{const b=e.target.closest('[data-vp]');if(b)verStart(+b.dataset.vp)};
 
 /* ---------- buscar, movimientos, etiquetas ---------- */
 function renderBus(){
